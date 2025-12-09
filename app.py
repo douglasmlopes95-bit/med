@@ -1,6 +1,7 @@
 ###########################################
 # SISTEMA COMPLETO STREAMLIT
-# LOGIN + DASHBOARD ADMIN + PACIENTE
+# LOGIN + CADASTRO + RECUPERAÇÃO DE SENHA
+# DASHBOARD ADMIN + PACIENTE
 # BANCO COMPLETO COM HISTÓRICO POR PACIENTE
 ###########################################
 
@@ -25,12 +26,10 @@ st.set_page_config(
 ###########################################
 DB_NAME = "pacientes.db"
 
-
 def get_conn():
     conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
     return conn
-
 
 def create_tables():
     conn = get_conn()
@@ -93,10 +92,8 @@ def create_tables():
     conn.commit()
     conn.close()
 
-
 def hash_pwd(pwd: str) -> str:
     return hashlib.sha256(pwd.encode()).hexdigest()
-
 
 def criar_admin_padrao():
     conn = get_conn()
@@ -113,38 +110,98 @@ def criar_admin_padrao():
 
     conn.close()
 
+# CONTROLE DE TELAS DE LOGIN
+if "tela_login" not in st.session_state:
+    st.session_state.tela_login = "login"
 
 ###########################################
-# LOGIN PAGE
+# LOGIN + CADASTRO + RECUPERAÇÃO
 ###########################################
 def login_page():
-    st.markdown("## 🔐 Login")
 
-    username = st.text_input("Usuário", key="login_user")
-    senha = st.text_input("Senha", type="password", key="login_senha")
-    btn = st.button("Entrar", key="login_btn")
+    # ====== TELA LOGIN ===========
+    if st.session_state.tela_login == "login":
+        st.markdown("## 🔐 Login")
+        username = st.text_input("Usuário")
+        senha = st.text_input("Senha", type="password")
+        btn = st.button("Entrar")
 
-    if btn:
-        user = get_user(username)
-        if not user:
-            st.error("Usuário não encontrado.")
-            return
+        if btn:
+            user = get_user(username)
+            if not user:
+                st.error("Usuário não encontrado.")
+            else:
+                if user["ativo"] == 0:
+                    st.error("Usuário desativado. Fale com o administrador.")
+                elif hash_pwd(senha) == user["senha_hash"]:
+                    st.session_state.auth = True
+                    st.session_state.role = user["role"]
+                    st.session_state.user = user["username"]
+                    st.session_state.user_id = user["id"]
+                    st.rerun()
+                else:
+                    st.error("Senha incorreta.")
 
-        if hash_pwd(senha) == user["senha_hash"]:
-            if user["ativo"] == 0:
-                st.error("Usuário desativado. Fale com o administrador.")
-                return
-            st.session_state.auth = True
-            st.session_state.role = user["role"]
-            st.session_state.user = user["username"]
-            st.session_state.user_id = user["id"]
+        st.markdown("---")
+        col1, col2 = st.columns(2)
+        if col1.button("🆕 Criar conta"):
+            st.session_state.tela_login = "cadastro"
             st.rerun()
-        else:
-            st.error("Senha incorreta.")
+        if col2.button("❓ Esqueci minha senha"):
+            st.session_state.tela_login = "recuperar"
+            st.rerun()
 
+    # ====== TELA CADASTRO ===========
+    elif st.session_state.tela_login == "cadastro":
+        st.markdown("## 🆕 Criar Conta")
+        nome = st.text_input("Nome completo")
+        whatsapp = st.text_input("WhatsApp (com DDD)")
+        username = st.text_input("Login")
+        senha = st.text_input("Senha", type="password")
+        senha2 = st.text_input("Confirmar senha", type="password")
+
+        if st.button("Salvar cadastro"):
+            if senha != senha2:
+                st.error("As senhas não conferem!")
+            elif not nome or not username or not senha:
+                st.error("Preencha todos os campos obrigatórios!")
+            else:
+                cadastrar_paciente(nome, whatsapp, "", username, senha)
+                st.success("Conta criada com sucesso! Faça login.")
+                st.session_state.tela_login = "login"
+                st.rerun()
+
+        if st.button("⬅️ Voltar"):
+            st.session_state.tela_login = "login"
+            st.rerun()
+
+    # ====== TELA RECUPERAR SENHA ===========
+    elif st.session_state.tela_login == "recuperar":
+        st.markdown("## 🔑 Recuperar Senha")
+        user_rec = st.text_input("Digite seu login")
+
+        if st.button("Resetar senha"):
+            user = get_user(user_rec)
+            if not user:
+                st.error("Usuário não encontrado.")
+            else:
+                import random
+                nova_senha = "med" + str(random.randint(1000,9999))
+                nova_hash = hash_pwd(nova_senha)
+
+                conn = get_conn()
+                conn.execute("UPDATE usuarios SET senha_hash=? WHERE id=?", (nova_hash, user["id"]))
+                conn.commit()
+                conn.close()
+
+                st.success(f"Sua nova senha é: **{nova_senha}**")
+
+        if st.button("⬅️ Voltar"):
+            st.session_state.tela_login = "login"
+            st.rerun()
 
 ###########################################
-# BANCO - CRUD
+# CRUD USUÁRIOS
 ###########################################
 def cadastrar_paciente(nome, whatsapp, aniversario, username, senha):
     conn = get_conn()
@@ -155,7 +212,6 @@ def cadastrar_paciente(nome, whatsapp, aniversario, username, senha):
     """, (nome, whatsapp, aniversario, username, hash_pwd(senha)))
     conn.commit()
     conn.close()
-
 
 def atualizar_paciente(paciente_id, nome, whatsapp, aniversario, username):
     conn = get_conn()
@@ -168,14 +224,12 @@ def atualizar_paciente(paciente_id, nome, whatsapp, aniversario, username):
     conn.commit()
     conn.close()
 
-
 def desativar_paciente(paciente_id):
     conn = get_conn()
     cur = conn.cursor()
     cur.execute("UPDATE usuarios SET ativo=0 WHERE id=?", (paciente_id,))
     conn.commit()
     conn.close()
-
 
 def get_user(username):
     conn = get_conn()
@@ -184,7 +238,6 @@ def get_user(username):
     user = cur.fetchone()
     conn.close()
     return user
-
 
 def list_pacientes():
     conn = get_conn()
@@ -197,6 +250,28 @@ def list_pacientes():
     conn.close()
     return df
 
+###########################################
+# ALTERAR SENHA PÓS-LOGIN
+###########################################
+def alterar_senha():
+    st.markdown("## 🔐 Alterar Senha")
+    senha_atual = st.text_input("Senha atual", type="password")
+    nova = st.text_input("Nova senha", type="password")
+    nova2 = st.text_input("Confirmar nova senha", type="password")
+
+    if st.button("Salvar nova senha"):
+        user = get_user(st.session_state.user)
+        if hash_pwd(senha_atual) != user["senha_hash"]:
+            st.error("Senha atual incorreta.")
+        elif nova != nova2:
+            st.error("As senhas não conferem.")
+        else:
+            conn = get_conn()
+            conn.execute("UPDATE usuarios SET senha_hash=? WHERE id=?", (hash_pwd(nova), user["id"]))
+            conn.commit()
+            conn.close()
+            st.success("Senha alterada com sucesso!")
+            st.rerun()
 
 ###########################################
 # DASHBOARD ADMIN
@@ -282,9 +357,8 @@ def admin_dashboard():
             df["mes"] = df["aniversario_dt"].dt.month
             st.bar_chart(df["mes"].value_counts().sort_index())
 
-
 ###########################################
-# FUNÇÕES SALVAR HISTÓRICOS
+# FUNÇÕES SALVAR HISTÓRICOS (PACIENTE)
 ###########################################
 def save_sintoma(paciente_id, linha):
     conn = get_conn()
@@ -296,7 +370,6 @@ def save_sintoma(paciente_id, linha):
           linha["Depressao"], linha["Insonia"], linha["Crise"], linha["Outros"]))
     conn.commit()
     conn.close()
-
 
 def load_sintomas(paciente_id):
     conn = get_conn()
@@ -311,7 +384,6 @@ def load_sintomas(paciente_id):
     conn.close()
     return df
 
-
 def save_efeito(paciente_id, linha):
     conn = get_conn()
     conn.execute("""
@@ -322,7 +394,6 @@ def save_efeito(paciente_id, linha):
           linha["Intensidade (1-10)"], linha["Dose (mg)"], linha["Observações"]))
     conn.commit()
     conn.close()
-
 
 def load_efeitos(paciente_id):
     conn = get_conn()
@@ -336,7 +407,6 @@ def load_efeitos(paciente_id):
     conn.close()
     return df
 
-
 def save_progresso(paciente_id, linha):
     conn = get_conn()
     conn.execute("""
@@ -348,7 +418,6 @@ def save_progresso(paciente_id, linha):
     conn.commit()
     conn.close()
 
-
 def load_progresso(paciente_id):
     conn = get_conn()
     df = pd.read_sql_query(f"""
@@ -359,7 +428,6 @@ def load_progresso(paciente_id):
     """, conn)
     conn.close()
     return df
-
 
 ###########################################
 # ÁREA DO PACIENTE
@@ -373,9 +441,7 @@ def paciente_area():
         "Calculadora de dose", "Calculadora de preço", "Duração do frasco"
     ])
 
-    ###########################################
     # 1 — Sintomas
-    ###########################################
     with tab1:
         with st.form("form_sintomas"):
             data = st.date_input("Data", value=date.today(), key="sin_data",
@@ -406,9 +472,7 @@ def paciente_area():
         else:
             st.dataframe(df_s, use_container_width=True)
 
-    ###########################################
     # 2 — Efeitos
-    ###########################################
     with tab2:
         with st.form("form_efeitos"):
             data = st.date_input("Data", value=date.today(),
@@ -439,9 +503,7 @@ def paciente_area():
         else:
             st.dataframe(df_e, use_container_width=True)
 
-    ###########################################
-    # 3 — Progressão da dose
-    ###########################################
+    # 3 — Progressão
     with tab3:
         with st.form("form_prog"):
             data = st.date_input("Data", value=date.today(),
@@ -469,9 +531,7 @@ def paciente_area():
         else:
             st.dataframe(df_p, use_container_width=True)
 
-    ###########################################
     # 4 — Calculadora de dose
-    ###########################################
     with tab4:
         col1, col2 = st.columns(2)
         with col1:
@@ -502,9 +562,7 @@ def paciente_area():
                     st.write(f"**Gotas necessárias (~{dose_desejada} mg):** {gotas_necessarias} gotas")
                     st.write(f"**Dose real:** {dose_real_mg:.4f} mg")
 
-    ###########################################
     # 5 — Calculadora de preço
-    ###########################################
     with tab5:
         col1, col2 = st.columns(2)
         with col1:
@@ -536,9 +594,7 @@ def paciente_area():
                     custo_por_dose = preco_por_mg * dose_mg
                     st.write(f"**Custo por dose ({dose_mg} mg):** R$ {custo_por_dose:.4f}")
 
-    ###########################################
     # 6 — Duração do frasco
-    ###########################################
     with tab6:
         col1, col2 = st.columns(2)
         with col1:
@@ -566,7 +622,6 @@ def paciente_area():
                 if frascos_30_dias is not None:
                     st.write(f"**Frascos necessários para 30 dias:** {frascos_30_dias}")
 
-
 ###########################################
 # MAIN
 ###########################################
@@ -582,12 +637,18 @@ def main():
 
         if st.session_state.auth:
             st.write(f"Usuário: **{st.session_state.user}**")
+
+            if st.button("🔑 Trocar senha"):
+                alterar_senha()
+                return
+
             if st.button("Sair", key="logout"):
                 st.session_state.auth = False
                 st.session_state.role = None
                 st.session_state.user = None
                 st.session_state.user_id = None
                 st.rerun()
+
         else:
             st.info("Faça login para acessar.")
             login_page()
@@ -597,7 +658,6 @@ def main():
         admin_dashboard()
     else:
         paciente_area()
-
 
 if __name__ == "__main__":
     main()
