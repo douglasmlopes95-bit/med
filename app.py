@@ -11,6 +11,7 @@ import hashlib
 import pandas as pd
 from math import ceil
 from datetime import datetime, date, time
+import base64
 
 ###########################################
 # CONFIG STREAMLIT
@@ -20,6 +21,48 @@ st.set_page_config(
     page_icon="💊",
     layout="wide"
 )
+
+###########################################
+# FUNÇÃO PARA BACKGROUND SOMENTE NA TELA DE LOGIN
+###########################################
+def set_login_background(image_file: str):
+
+    with open(image_file, "rb") as f:
+        data = base64.b64encode(f.read()).decode()
+
+    css = f"""
+    <style>
+
+    /* Remove padding do conteúdo principal */
+    .block-container {{
+        padding: 0 !important;
+        margin: 0 !important;
+        background: transparent !important;
+    }}
+
+    /* Aplica o fundo apenas na área principal (não sidebar) */
+    .stApp > header {{
+        display: none !important;
+    }}
+
+    [data-testid="stAppViewContainer"] {{
+        background-image: url("data:image/jpg;base64,{data}");
+        background-size: cover;
+        background-position: center;
+        background-repeat: no-repeat;
+        padding: 0 !important;
+        margin: 0 !important;
+    }}
+
+    /* Sidebar continua branca */
+    [data-testid="stSidebar"] {{
+        background-color: white !important;
+    }}
+
+    </style>
+    """
+    st.markdown(css, unsafe_allow_html=True)
+
 
 ###########################################
 # BANCO DE DADOS
@@ -119,40 +162,38 @@ if "tela_login" not in st.session_state:
 ###########################################
 def login_page():
 
-    # ====== TELA LOGIN ===========
-    if st.session_state.tela_login == "login":
-        st.markdown("## 🔐 Login")
-        username = st.text_input("Usuário")
-        senha = st.text_input("Senha", type="password")
-        btn = st.button("Entrar")
+    st.markdown("## 🔐 Login")
+    username = st.text_input("Usuário")
+    senha = st.text_input("Senha", type="password")
+    btn = st.button("Entrar")
 
-        if btn:
-            user = get_user(username)
-            if not user:
-                st.error("Usuário não encontrado.")
+    if btn:
+        user = get_user(username)
+        if not user:
+            st.error("Usuário não encontrado.")
+        else:
+            if user["ativo"] == 0:
+                st.error("Usuário desativado. Fale com o administrador.")
+            elif hash_pwd(senha) == user["senha_hash"]:
+                st.session_state.auth = True
+                st.session_state.role = user["role"]
+                st.session_state.user = user["username"]
+                st.session_state.user_id = user["id"]
+                st.rerun()
             else:
-                if user["ativo"] == 0:
-                    st.error("Usuário desativado. Fale com o administrador.")
-                elif hash_pwd(senha) == user["senha_hash"]:
-                    st.session_state.auth = True
-                    st.session_state.role = user["role"]
-                    st.session_state.user = user["username"]
-                    st.session_state.user_id = user["id"]
-                    st.rerun()
-                else:
-                    st.error("Senha incorreta.")
+                st.error("Senha incorreta.")
 
-        st.markdown("---")
-        col1, col2 = st.columns(2)
-        if col1.button("🆕 Criar conta"):
-            st.session_state.tela_login = "cadastro"
-            st.rerun()
-        if col2.button("❓ Esqueci minha senha"):
-            st.session_state.tela_login = "recuperar"
-            st.rerun()
+    st.markdown("---")
 
-    # ====== TELA CADASTRO ===========
-    elif st.session_state.tela_login == "cadastro":
+    colA, colB = st.columns(2)
+    if colA.button("🆕 Criar conta"):
+        st.session_state.tela_login = "cadastro"
+        st.rerun()
+    if colB.button("❓ Esqueci minha senha"):
+        st.session_state.tela_login = "recuperar"
+        st.rerun()
+
+    if st.session_state.tela_login == "cadastro":
         st.markdown("## 🆕 Criar Conta")
         nome = st.text_input("Nome completo")
         whatsapp = st.text_input("WhatsApp (com DDD)")
@@ -175,8 +216,7 @@ def login_page():
             st.session_state.tela_login = "login"
             st.rerun()
 
-    # ====== TELA RECUPERAR SENHA ===========
-    elif st.session_state.tela_login == "recuperar":
+    if st.session_state.tela_login == "recuperar":
         st.markdown("## 🔑 Recuperar Senha")
         user_rec = st.text_input("Digite seu login")
 
@@ -186,11 +226,14 @@ def login_page():
                 st.error("Usuário não encontrado.")
             else:
                 import random
-                nova_senha = "med" + str(random.randint(1000,9999))
+                nova_senha = "med" + str(random.randint(1000, 9999))
                 nova_hash = hash_pwd(nova_senha)
 
                 conn = get_conn()
-                conn.execute("UPDATE usuarios SET senha_hash=? WHERE id=?", (nova_hash, user["id"]))
+                conn.execute(
+                    "UPDATE usuarios SET senha_hash=? WHERE id=?",
+                    (nova_hash, user["id"])
+                )
                 conn.commit()
                 conn.close()
 
@@ -267,7 +310,10 @@ def alterar_senha():
             st.error("As senhas não conferem.")
         else:
             conn = get_conn()
-            conn.execute("UPDATE usuarios SET senha_hash=? WHERE id=?", (hash_pwd(nova), user["id"]))
+            conn.execute(
+                "UPDATE usuarios SET senha_hash=? WHERE id=?",
+                (hash_pwd(nova), user["id"])
+            )
             conn.commit()
             conn.close()
             st.success("Senha alterada com sucesso!")
@@ -284,8 +330,12 @@ def admin_dashboard():
     with tab1:
         nome = st.text_input("Nome completo", key="cad_nome")
         whatsapp = st.text_input("WhatsApp (com DDD)", key="cad_whats")
-        aniversario = st.date_input("Aniversário", value=date(1990,1,1),
-                                    key="cad_aniv", format="DD/MM/YYYY")
+        aniversario = st.date_input(
+            "Aniversário",
+            value=date(1990, 1, 1),
+            key="cad_aniv",
+            format="DD/MM/YYYY"
+        )
         username = st.text_input("Login", key="cad_user")
         senha = st.text_input("Senha", type="password", key="cad_senha")
         senha2 = st.text_input("Confirmar senha", type="password", key="cad_senha2")
@@ -296,7 +346,13 @@ def admin_dashboard():
             elif not nome or not username or not senha:
                 st.error("Preencha todos os campos obrigatórios!")
             else:
-                cadastrar_paciente(nome, whatsapp, aniversario.isoformat(), username, senha)
+                cadastrar_paciente(
+                    nome,
+                    whatsapp,
+                    aniversario.isoformat(),
+                    username,
+                    senha
+                )
                 st.success("Paciente cadastrado com sucesso!")
 
     with tab2:
@@ -306,7 +362,7 @@ def admin_dashboard():
             st.info("Nenhum paciente cadastrado.")
         else:
             for _, row in df.iterrows():
-                col1, col2, col3, col4, col5, col6, col7 = st.columns([1,3,3,3,3,2,2])
+                col1, col2, col3, col4, col5, col6, col7 = st.columns([1, 3, 3, 3, 3, 2, 2])
                 col1.write(int(row["id"]))
                 col2.write(row["nome"])
                 col3.write(row["whatsapp"] if row["whatsapp"] else "-")
@@ -324,22 +380,50 @@ def admin_dashboard():
             if "editar_usuario" in st.session_state:
                 paciente_id = st.session_state["editar_usuario"]
                 conn = get_conn()
-                paciente = conn.execute("SELECT * FROM usuarios WHERE id=?", (paciente_id,)).fetchone()
+                paciente = conn.execute(
+                    "SELECT * FROM usuarios WHERE id=?",
+                    (paciente_id,)
+                ).fetchone()
                 conn.close()
 
                 if paciente:
-                    e_nome = st.text_input("Nome", value=paciente["nome"], key="edit_nome")
-                    e_whatsapp = st.text_input("WhatsApp", value=paciente["whatsapp"] or "", key="edit_whats")
+                    e_nome = st.text_input(
+                        "Nome",
+                        value=paciente["nome"],
+                        key="edit_nome"
+                    )
+                    e_whatsapp = st.text_input(
+                        "WhatsApp",
+                        value=paciente["whatsapp"] or "",
+                        key="edit_whats"
+                    )
                     try:
-                        dt_aniv = datetime.fromisoformat(paciente["aniversario"]).date() if paciente["aniversario"] else date(1990,1,1)
-                    except:
-                        dt_aniv = date(1990,1,1)
-                    e_aniversario = st.date_input("Aniversário", value=dt_aniv,
-                                                  key="edit_aniv", format="DD/MM/YYYY")
-                    e_username = st.text_input("Login", value=paciente["username"], key="edit_user")
+                        dt_aniv = datetime.fromisoformat(
+                            paciente["aniversario"]
+                        ).date() if paciente["aniversario"] else date(1990, 1, 1)
+                    except Exception:
+                        dt_aniv = date(1990, 1, 1)
+
+                    e_aniversario = st.date_input(
+                        "Aniversário",
+                        value=dt_aniv,
+                        key="edit_aniv",
+                        format="DD/MM/YYYY"
+                    )
+                    e_username = st.text_input(
+                        "Login",
+                        value=paciente["username"],
+                        key="edit_user"
+                    )
 
                     if st.button("Salvar alterações", key="btn_salvar_edit"):
-                        atualizar_paciente(paciente_id, e_nome, e_whatsapp, e_aniversario.isoformat(), e_username)
+                        atualizar_paciente(
+                            paciente_id,
+                            e_nome,
+                            e_whatsapp,
+                            e_aniv.isoformat(),
+                            e_username
+                        )
                         st.success("Paciente atualizado com sucesso!")
                         del st.session_state["editar_usuario"]
                         st.rerun()
@@ -366,8 +450,17 @@ def save_sintoma(paciente_id, linha):
         INSERT INTO historico_sintomas
         (paciente_id, data, dor, nausea, ansiedade, depressao, insonia, crise, outros)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, (paciente_id, linha["Data"], linha["Dor"], linha["Nausea"], linha["Ansiedade"],
-          linha["Depressao"], linha["Insonia"], linha["Crise"], linha["Outros"]))
+    """, (
+        paciente_id,
+        linha["Data"],
+        linha["Dor"],
+        linha["Nausea"],
+        linha["Ansiedade"],
+        linha["Depressao"],
+        linha["Insonia"],
+        linha["Crise"],
+        linha["Outros"]
+    ))
     conn.commit()
     conn.close()
 
@@ -390,8 +483,14 @@ def save_efeito(paciente_id, linha):
         INSERT INTO historico_efeitos
         (paciente_id, data, efeito, intensidade, dose, obs)
         VALUES (?, ?, ?, ?, ?, ?)
-    """, (paciente_id, linha["Data"], linha["Efeito colateral"],
-          linha["Intensidade (1-10)"], linha["Dose (mg)"], linha["Observações"]))
+    """, (
+        paciente_id,
+        linha["Data"],
+        linha["Efeito colateral"],
+        linha["Intensidade (1-10)"],
+        linha["Dose (mg)"],
+        linha["Observações"]
+    ))
     conn.commit()
     conn.close()
 
@@ -413,8 +512,13 @@ def save_progresso(paciente_id, linha):
         INSERT INTO historico_progresso
         (paciente_id, data, horario, dose, obs)
         VALUES (?, ?, ?, ?, ?)
-    """, (paciente_id, linha["Data"], linha["Horário"],
-          linha["Dose (mg)"], linha["Observações"]))
+    """, (
+        paciente_id,
+        linha["Data"],
+        linha["Horário"],
+        linha["Dose (mg)"],
+        linha["Observações"]
+    ))
     conn.commit()
     conn.close()
 
@@ -437,31 +541,47 @@ def paciente_area():
     st.title("💊 Painel de Acompanhamento do Tratamento")
 
     tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
-        "Sintomas iniciais", "Efeitos colaterais", "Progressão da dose",
-        "Calculadora de dose", "Calculadora de preço", "Duração do frasco"
+        "Sintomas iniciais",
+        "Efeitos colaterais",
+        "Progressão da dose",
+        "Calculadora de dose",
+        "Calculadora de preço",
+        "Duração do frasco"
     ])
 
     # 1 — Sintomas
     with tab1:
         with st.form("form_sintomas"):
-            data = st.date_input("Data", value=date.today(), key="sin_data",
-                                 format="DD/MM/YYYY")
+            data = st.date_input(
+                "Data",
+                value=date.today(),
+                key="sin_data",
+                format="DD/MM/YYYY"
+            )
             dor = st.slider("Dor (1-10)", 0, 10, 0, key="sin_dor")
             nausea = st.slider("Náusea (1-10)", 0, 10, 0, key="sin_nausea")
             ansiedade = st.slider("Ansiedade (1-10)", 0, 10, 0, key="sin_ans")
             depressao = st.slider("Depressão (1-10)", 0, 10, 0, key="sin_depr")
             insonia = st.slider("Insônia (1-10)", 0, 10, 0, key="sin_ins")
             crise = st.slider("Crise convulsiva (1-10)", 0, 10, 0, key="sin_crise")
-            outros = st.text_input("Outros sintomas (opcional)", "", key="sin_outros")
+            outros = st.text_input(
+                "Outros sintomas (opcional)",
+                "",
+                key="sin_outros"
+            )
 
             submitted = st.form_submit_button("Salvar sintomas", key="btn_sintomas")
 
             if submitted:
                 linha = {
                     "Data": data.strftime("%d/%m/%Y"),
-                    "Dor": dor, "Nausea": nausea, "Ansiedade": ansiedade,
-                    "Depressao": depressao, "Insonia": insonia,
-                    "Crise": crise, "Outros": outros,
+                    "Dor": dor,
+                    "Nausea": nausea,
+                    "Ansiedade": ansiedade,
+                    "Depressao": depressao,
+                    "Insonia": insonia,
+                    "Crise": crise,
+                    "Outros": outros,
                 }
                 save_sintoma(paciente_id, linha)
                 st.success("Sintomas salvos com sucesso!")
@@ -475,16 +595,34 @@ def paciente_area():
     # 2 — Efeitos
     with tab2:
         with st.form("form_efeitos"):
-            data = st.date_input("Data", value=date.today(),
-                                 key="efe_data", format="DD/MM/YYYY")
-            efeito = st.text_input("Efeito colateral observado", key="efe_txt")
-            intensidade = st.slider("Intensidade (1-10)", 0, 10, 0, key="efe_int")
-            dose_mg = st.number_input("Dose (mg) no momento do efeito",
-                                      min_value=0.0, key="efe_dose")
+            data = st.date_input(
+                "Data",
+                value=date.today(),
+                key="efe_data",
+                format="DD/MM/YYYY"
+            )
+            efeito = st.text_input(
+                "Efeito colateral observado",
+                key="efe_txt"
+            )
+            intensidade = st.slider(
+                "Intensidade (1-10)",
+                0,
+                10,
+                0,
+                key="efe_int"
+            )
+            dose_mg = st.number_input(
+                "Dose (mg) no momento do efeito",
+                min_value=0.0,
+                key="efe_dose"
+            )
             obs = st.text_area("Observações", "", key="efe_obs")
 
-            submitted = st.form_submit_button("Salvar efeito colateral",
-                                              key="btn_efeitos")
+            submitted = st.form_submit_button(
+                "Salvar efeito colateral",
+                key="btn_efeitos"
+            )
 
             if submitted:
                 linha = {
@@ -506,14 +644,28 @@ def paciente_area():
     # 3 — Progressão
     with tab3:
         with st.form("form_prog"):
-            data = st.date_input("Data", value=date.today(),
-                                 key="prog_data", format="DD/MM/YYYY")
-            horario = st.time_input("Horário", value=time(8,0), key="prog_time")
-            dose_mg = st.number_input("Dose (mg)", min_value=0.0, key="prog_dose")
+            data = st.date_input(
+                "Data",
+                value=date.today(),
+                key="prog_data",
+                format="DD/MM/YYYY"
+            )
+            horario = st.time_input(
+                "Horário",
+                value=time(8, 0),
+                key="prog_time"
+            )
+            dose_mg = st.number_input(
+                "Dose (mg)",
+                min_value=0.0,
+                key="prog_dose"
+            )
             obs = st.text_area("Observações", "", key="prog_obs")
 
-            submitted = st.form_submit_button("Salvar registro de dose",
-                                              key="btn_prog")
+            submitted = st.form_submit_button(
+                "Salvar registro de dose",
+                key="btn_prog"
+            )
 
             if submitted:
                 linha = {
@@ -535,16 +687,31 @@ def paciente_area():
     with tab4:
         col1, col2 = st.columns(2)
         with col1:
-            mg_ml = st.number_input("mg por ml (mg/ml)", min_value=0.0,
-                                    step=0.1, key="calc_mg_ml")
-            gotas_ml = st.number_input("gotas por ml (gotas/ml)", min_value=0.0,
-                                      step=0.1, key="calc_gotas_ml")
+            mg_ml = st.number_input(
+                "mg por ml (mg/ml)",
+                min_value=0.0,
+                step=0.1,
+                key="calc_mg_ml"
+            )
+            gotas_ml = st.number_input(
+                "gotas por ml (gotas/ml)",
+                min_value=0.0,
+                step=0.1,
+                key="calc_gotas_ml"
+            )
         with col2:
-            gotas_dose = st.number_input("gotas por dose (gotas)", min_value=0.0,
-                                         step=0.5, key="calc_gotas_dose")
-            dose_desejada = st.number_input("dose desejada (mg) (opcional)",
-                                            min_value=0.0, step=0.1,
-                                            key="calc_dose_desejada")
+            gotas_dose = st.number_input(
+                "gotas por dose (gotas)",
+                min_value=0.0,
+                step=0.5,
+                key="calc_gotas_dose"
+            )
+            dose_desejada = st.number_input(
+                "dose desejada (mg) (opcional)",
+                min_value=0.0,
+                step=0.1,
+                key="calc_dose_desejada"
+            )
 
         if st.button("Calcular dose", key="btn_calc_dose"):
             if mg_ml <= 0 or gotas_ml <= 0:
@@ -553,31 +720,54 @@ def paciente_area():
                 mg_gota = mg_ml / gotas_ml
                 mg_dose = mg_gota * gotas_dose
                 st.subheader("Resultados do cálculo")
-                st.write(f"**mg por gota:** {mg_gota:.4f} mg/gota")
-                st.write(f"**mg por dose (com {gotas_dose} gotas):** {mg_dose:.4f} mg")
+                st.write(f"mg por gota: {mg_gota:.4f} mg/gota")
+                st.write(f"mg por dose (com {gotas_dose} gotas): {mg_dose:.4f} mg")
 
                 if dose_desejada > 0:
                     gotas_necessarias = ceil(dose_desejada / mg_gota)
                     dose_real_mg = gotas_necessarias * mg_gota
-                    st.write(f"**Gotas necessárias (~{dose_desejada} mg):** {gotas_necessarias} gotas")
-                    st.write(f"**Dose real:** {dose_real_mg:.4f} mg")
+                    st.write(
+                        f"Gotas necessárias (~{dose_desejada} mg): "
+                        f"{gotas_necessarias} gotas"
+                    )
+                    st.write(f"Dose real: {dose_real_mg:.4f} mg")
 
     # 5 — Calculadora de preço
     with tab5:
         col1, col2 = st.columns(2)
         with col1:
-            qtd_mg = st.number_input("Quantidade total de mg no frasco (mg)",
-                                     min_value=0.0, step=1.0, key="preco_qtd_mg")
-            qtd_ml = st.number_input("Quantidade total de ml do frasco (ml)",
-                                     min_value=0.0, step=0.1, key="preco_qtd_ml")
+            qtd_mg = st.number_input(
+                "Quantidade total de mg no frasco (mg)",
+                min_value=0.0,
+                step=1.0,
+                key="preco_qtd_mg"
+            )
+            qtd_ml = st.number_input(
+                "Quantidade total de ml do frasco (ml)",
+                min_value=0.0,
+                step=0.1,
+                key="preco_qtd_ml"
+            )
         with col2:
-            preco = st.number_input("Preço do frasco (R$)", min_value=0.0,
-                                    step=0.5, key="preco_valor")
-            frete = st.number_input("Frete / custos adicionais (R$)",
-                                    min_value=0.0, step=0.5, key="preco_frete")
+            preco = st.number_input(
+                "Preço do frasco (R$)",
+                min_value=0.0,
+                step=0.5,
+                key="preco_valor"
+            )
+            frete = st.number_input(
+                "Frete / custos adicionais (R$)",
+                min_value=0.0,
+                step=0.5,
+                key="preco_frete"
+            )
 
-        dose_mg = st.number_input("Dose usada (mg) (para calcular custo por dose)",
-                                  min_value=0.0, step=0.1, key="preco_dose")
+        dose_mg = st.number_input(
+            "Dose usada (mg) (para calcular custo por dose)",
+            min_value=0.0,
+            step=0.1,
+            key="preco_dose"
+        )
 
         if st.button("Calcular preço", key="btn_calc_preco"):
             preco_total = preco + frete
@@ -587,26 +777,38 @@ def paciente_area():
                 preco_por_mg = preco_total / qtd_mg
                 preco_por_ml = preco_total / qtd_ml
                 st.subheader("Resultados")
-                st.write(f"**Preço total (frasco+frete):** R$ {preco_total:.2f}")
-                st.write(f"**Preço por mg:** R$ {preco_por_mg:.6f}")
-                st.write(f"**Preço por ml:** R$ {preco_por_ml:.4f}")
+                st.write(f"Preço total (frasco+frete): R$ {preco_total:.2f}")
+                st.write(f"Preço por mg: R$ {preco_por_mg:.6f}")
+                st.write(f"Preço por ml: R$ {preco_por_ml:.4f}")
                 if dose_mg > 0:
                     custo_por_dose = preco_por_mg * dose_mg
-                    st.write(f"**Custo por dose ({dose_mg} mg):** R$ {custo_por_dose:.4f}")
+                    st.write(
+                        f"Custo por dose ({dose_mg} mg): R$ {custo_por_dose:.4f}"
+                    )
 
     # 6 — Duração do frasco
     with tab6:
         col1, col2 = st.columns(2)
         with col1:
-            mg_por_ml_dur = st.number_input("mg por ml (mg/ml)", min_value=0.0,
-                                            step=0.1, key="dur_mg_ml")
-            qtd_ml_frasco_dur = st.number_input("Quantidade total de ml do frasco (ml)",
-                                                min_value=0.0, step=0.1,
-                                                key="dur_qtd_ml")
+            mg_por_ml_dur = st.number_input(
+                "mg por ml (mg/ml)",
+                min_value=0.0,
+                step=0.1,
+                key="dur_mg_ml"
+            )
+            qtd_ml_frasco_dur = st.number_input(
+                "Quantidade total de ml do frasco (ml)",
+                min_value=0.0,
+                step=0.1,
+                key="dur_qtd_ml"
+            )
         with col2:
-            dose_dia_mg = st.number_input("Dose usada por dia (mg/dia)",
-                                          min_value=0.0, step=0.1,
-                                          key="dur_dose_dia")
+            dose_dia_mg = st.number_input(
+                "Dose usada por dia (mg/dia)",
+                min_value=0.0,
+                step=0.1,
+                key="dur_dose_dia"
+            )
 
         if st.button("Calcular duração do frasco", key="btn_calc_dur"):
             if mg_por_ml_dur <= 0 or qtd_ml_frasco_dur <= 0 or dose_dia_mg <= 0:
@@ -614,13 +816,17 @@ def paciente_area():
             else:
                 total_mg_frasco = mg_por_ml_dur * qtd_ml_frasco_dur
                 dias_duracao = total_mg_frasco / dose_dia_mg
-                frascos_30_dias = ceil(30 / dias_duracao) if dias_duracao > 0 else None
+                frascos_30_dias = (
+                    ceil(30 / dias_duracao) if dias_duracao > 0 else None
+                )
 
                 st.subheader("Resultados")
-                st.write(f"**Total de mg no frasco:** {total_mg_frasco:.2f} mg")
-                st.write(f"**Duração estimada:** {dias_duracao:.1f} dias")
+                st.write(f"Total de mg no frasco: {total_mg_frasco:.2f} mg")
+                st.write(f"Duração estimada: {dias_duracao:.1f} dias")
                 if frascos_30_dias is not None:
-                    st.write(f"**Frascos necessários para 30 dias:** {frascos_30_dias}")
+                    st.write(
+                        f"Frascos necessários para 30 dias: {frascos_30_dias}"
+                    )
 
 ###########################################
 # MAIN
@@ -632,6 +838,11 @@ def main():
     if "auth" not in st.session_state:
         st.session_state.auth = False
 
+    # BACKGROUND APENAS NA TELA DE LOGIN
+    if not st.session_state.auth:
+        set_login_background("images/banner_abc.jpg")
+
+    # SIDEBAR
     with st.sidebar:
         st.markdown("### Sistema de Tratamento 💊")
 
@@ -648,16 +859,17 @@ def main():
                 st.session_state.user = None
                 st.session_state.user_id = None
                 st.rerun()
-
         else:
             st.info("Faça login para acessar.")
             login_page()
-            return
 
-    if st.session_state.role == "admin":
-        admin_dashboard()
-    else:
-        paciente_area()
+    # ÁREA LOGADA
+    if st.session_state.auth:
+        if st.session_state.role == "admin":
+            admin_dashboard()
+        else:
+            paciente_area()
+
 
 if __name__ == "__main__":
     main()
